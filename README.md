@@ -83,14 +83,14 @@ Each auction becomes a `Listing` with `is_auction=True`, `price` = start price, 
 | `auction_deadline` | closing date and time (result list / detail page) |
 | `auction_register_by` | "Pieteikties var līdz" (detail page) |
 | `auction_deposit` | "Nodrošinājuma maksa" in € (detail page) |
-| `due_diligence` | `{check: {"status", "evidence"}}` for `title_debt`, `occupancy`, `inspection`, `cash_ready` |
+| `due_diligence` | `{check: {"status", "evidence"}}` for `title_debt`, `occupancy`, `inspection`, `cash_ready`; `occupancy` also has `rented` (the text says the flat is let now) |
 
 Detail pages are fetched only for new auctions (up to `HOMESCOUT_ENRICH_CAP`); when they
 carry no coordinates the street address is geocoded.
 
 **Due-diligence policy.** The announcement text is scanned for risk phrases (mortgages,
 encumbrances, bans, part shares; tenants or declared residents; "no inspection") and for
-what it states (inspection date, "neizīrēts", the payment window). A check is either
+what it states (inspection date, "neizīrēts" / "nav izīrēts", the payment window). A check is either
 `flagged` (a risk phrase was found) or `unverified` — **never passed**. Auctions are still
 alerted; the Telegram card shows the start price, closing / registration dates, deposit
 and the checklist, headed "nothing verified".
@@ -98,8 +98,11 @@ and the checklist, headed "nothing verified".
 **Scoring.** The start price is not a market price: auctions get no under/fair/over
 verdict, their value and €/m² criteria score neutral, and they are left out of the area
 €/m² averages the adviser sees. With `HOMESCOUT_EXCLUDE_RENTED` on (the default), an
-auction whose `occupancy` check is `flagged` is dropped. The checklist has no readiness
-signal, so `HOMESCOUT_REQUIRE_READY` only reads the address and area text.
+auction is dropped only when its text says the flat is let now ("izīrēts", "dzīvo
+īrnieks", a signed or valid lease); negated or past wording ("nav izīrēts", "Īres līgums
+nav noslēgts", the previous tenants' belongings) does not count, and declared residents
+only flag the card. The checklist has no readiness signal, so `HOMESCOUT_REQUIRE_READY`
+only reads the address and area text.
 
 Limitations: HTML scraping breaks when the site layout changes (0 parsed auctions logs a
 warning); title, debts and occupancy need a land-register or bailiff check before bidding;

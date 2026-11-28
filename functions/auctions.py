@@ -24,14 +24,28 @@ _TITLE_DEBT = re.compile(
 _PART_SHARE = re.compile(
     r"\b\d+/\d+\s+domājam\w*\s+daļ\w*\s+no\s+(?:\w+\s+)?dzīvokļ\w*", re.IGNORECASE
 )
-# Tenants or residents. "neizīrēts" (not let) is a claim, not a risk, so it is excluded
-# here and kept as evidence below. The infinitive "izīrēt" is skipped: it appears in the
-# standard "may not … iznomāt (izīrēt)" encumbrance wording of most bailiff sales.
+# Tenants or residents. "neizīrēts" / "nav izīrēts" (not let) is a claim, not a risk, so it
+# is excluded here and kept as evidence below. The infinitive "izīrēt" is skipped: it appears
+# in the standard "may not … iznomāt (izīrēt)" encumbrance wording of most bailiff sales.
 _OCCUPIED = re.compile(
-    r"(?<!ne)izīrēt[sa]\b|\w*īrniek\w*|īres līgum\w*|deklarēt\w*|\w*iemītniek\w*",
+    r"(?<!ne)(?<!nav\s)izīrēt[sa]\b|\w*īrniek\w*|īres līgum\w*|deklarēt\w*|\w*iemītniek\w*",
     re.IGNORECASE,
 )
-_NOT_LET = re.compile(r"\bneizīrēt\w*", re.IGNORECASE)
+_NOT_LET = re.compile(r"\bneizīrēt\w*|\bnav\s+izīrēt\w*", re.IGNORECASE)
+# Positive wording that the flat is let now: the only occupancy signal the rented hard
+# filter acts on. The broad flag above also fires on "Īres līgums nav noslēgts" or on the
+# previous tenants' belongings, which must not drop a vacant flat.
+_LET = re.compile(
+    r"\b(?:iz)?īrēt[sa]\b"
+    r"|\bdzīvo\s+(?:\w+\s+){0,2}?īrnie[kc]\w*"
+    r"|\bīrnie[kc]\w*\s+(?:\w+\s+){0,2}?dzīvo\b"
+    r"|\b(?:noslēgt\w*|spēkā\s+esoš\w*)\s+(?:\w+\s+){0,2}?īres\s+līgum\w*"
+    r"|\bīres\s+līgum\w*\s+(?:ir\s+)?(?:noslēgt\w*|spēkā)",
+    re.IGNORECASE,
+)
+_LET_NEGATION = re.compile(
+    r"\b(?:nav|nebūs|netiek|vairs|bija|nekad|neviens|nekāds|iepriekš\w*|bijuš\w*)\b", re.IGNORECASE
+)
 _NO_INSPECTION = re.compile(
     r"(?:nav iespējam|netiek|nenodrošin|neiespējam|nebūs|nav paredzēt)[^.]{0,60}?apskat\w*"
     r"|apskat\w*[^.]{0,60}?(?:nav iespējam\w*|netiek|nenodrošin\w*|neiespējam\w*|nebūs|nav paredzēt\w*)",
@@ -67,17 +81,29 @@ def _payment_window(text: str) -> list[str]:
     return [best[1]] if best else []
 
 
+def _let_now(text: str) -> list[str]:
+    """Phrases saying the flat is let now, unless negated or past ("nav izīrēts", "bija izīrēts")."""
+    found = []
+    for match in _LET.finditer(text):
+        before = text[max(0, match.start() - 25):match.start()].rsplit(".", 1)[-1]
+        if not _LET_NEGATION.search(f"{before} {match.group(0)}"):
+            found.append(match.group(0))
+    return found
+
+
 def assess_due_diligence(text: str) -> dict:
     """Return the checklist for an auction announcement: check -> status + evidence."""
     text = text or ""
     debt = _unique(_PART_SHARE.findall(text) + _TITLE_DEBT.findall(text))
-    occupied = _unique(_OCCUPIED.findall(text))
+    let_now = _unique(_let_now(text))
+    occupied = _unique(_OCCUPIED.findall(text)) or let_now
     no_inspection = _unique(_NO_INSPECTION.findall(text))
     return {
         "title_debt": {"status": FLAGGED if debt else UNVERIFIED, "evidence": debt[:4]},
         "occupancy": {
             "status": FLAGGED if occupied else UNVERIFIED,
             "evidence": (occupied or _unique(_NOT_LET.findall(text)))[:3],
+            "rented": bool(let_now),
         },
         "inspection": {
             "status": FLAGGED if no_inspection else UNVERIFIED,

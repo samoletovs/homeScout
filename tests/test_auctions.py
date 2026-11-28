@@ -133,7 +133,7 @@ class DueDiligenceTests(unittest.TestCase):
         self.assertEqual(dd["title_debt"]["status"], FLAGGED)
         self.assertIn("hipotēka", dd["title_debt"]["evidence"])
         # "iznomāt (izīrēt)" in the mortgage clause is a ban, not a tenant.
-        self.assertEqual(dd["occupancy"], {"status": UNVERIFIED, "evidence": []})
+        self.assertEqual(dd["occupancy"], {"status": UNVERIFIED, "evidence": [], "rented": False})
         self.assertEqual(dd["inspection"], {"status": UNVERIFIED, "evidence": []})
         # The payment window, not the creditor's 5-day reply window.
         self.assertEqual(dd["cash_ready"], {"status": UNVERIFIED, "evidence": ["viena mēneša laikā"]})
@@ -141,7 +141,7 @@ class DueDiligenceTests(unittest.TestCase):
     def test_municipal_sale_quotes_what_it_states_but_stays_unverified(self):
         dd = self.found[UID.format(2)].due_diligence
         self.assertEqual(dd["title_debt"], {"status": UNVERIFIED, "evidence": []})
-        self.assertEqual(dd["occupancy"], {"status": UNVERIFIED, "evidence": ["neizīrēts"]})
+        self.assertEqual(dd["occupancy"], {"status": UNVERIFIED, "evidence": ["neizīrēts"], "rented": False})
         self.assertEqual(dd["inspection"], {"status": UNVERIFIED, "evidence": ["apskate tiks nodrošināta 17.11.2026"]})
         self.assertEqual(dd["cash_ready"], {"status": UNVERIFIED, "evidence": ["divu nedēļu laikā"]})
 
@@ -360,15 +360,32 @@ class AuctionEvaluationTests(unittest.TestCase):
         cosmos.save_evaluation(self.auction, "Jūrmala")
         self.assertIsNone(cosmos._listings.replace_item.call_args.kwargs["body"]["ppm2"])
 
-    def test_flagged_occupancy_fails_the_rented_filter(self):
-        self.auction.due_diligence = assess_due_diligence("Dzīvoklī dzīvo īrnieks.")
+    def test_only_letting_now_fails_the_rented_filter(self):
         filters = HardFilters(min_rooms=None, min_area=None)  # the fixture flat is small
-        self.assertFalse(passes_hard_filters(self.auction, filters))
+        vacant = (
+            "Dzīvoklis nav izīrēts.",
+            "Dzīvoklis ir piegružots ar iepriekšējo īrnieku sadzīves priekšmetiem.",
+            "Dzīvoklī deklarēto personu nav.",
+            "Īres līgums nav noslēgts.",
+            "Iemītnieku nav.",
+            "Dzīvoklis ir neizīrēts.",
+        )
+        for text in vacant:
+            with self.subTest(text=text):
+                self.auction.due_diligence = assess_due_diligence(text)
+                self.assertTrue(passes_hard_filters(self.auction, filters))
+        let = ("Dzīvoklī dzīvo īrnieks.", "Dzīvoklis ir izīrēts.", "Ar īrnieku ir noslēgts īres līgums.")
+        for text in let:
+            with self.subTest(text=text):
+                self.auction.due_diligence = assess_due_diligence(text)
+                self.assertEqual(self.auction.due_diligence["occupancy"]["status"], FLAGGED)
+                self.assertFalse(passes_hard_filters(self.auction, filters))
         filters.exclude_rented = False
         self.assertTrue(passes_hard_filters(self.auction, filters))
-        filters.exclude_rented = True
-        self.auction.due_diligence = assess_due_diligence("Dzīvoklis ir neizīrēts.")
-        self.assertTrue(passes_hard_filters(self.auction, filters))
+
+    def test_not_let_wording_is_quoted_not_flagged(self):
+        dd = assess_due_diligence("Dzīvoklis nav izīrēts.")
+        self.assertEqual(dd["occupancy"], {"status": UNVERIFIED, "evidence": ["nav izīrēts"], "rented": False})
 
 
 if __name__ == "__main__":

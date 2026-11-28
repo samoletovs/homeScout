@@ -11,7 +11,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
-from auctions import FLAGGED
 from models import Listing
 
 # Criteria importance weights (1–5). Sensible defaults — personalise per user.
@@ -124,12 +123,13 @@ _KITCHEN_KW = (
 def _condition_flags(listing: Listing) -> dict:
     """Detect condition signals from the listing headline + description text.
 
-    Auctions also count as rented when their due-diligence checklist flags occupancy (the
-    checklist has no unfinished / needs-renovation signal)."""
+    Auctions also count as rented when their announcement says the flat is let now (the
+    checklist's `occupancy.rented`, not every flagged occupancy risk; the checklist has no
+    unfinished / needs-renovation signal)."""
     text = f"{listing.title} {listing.description}".lower()
-    occupancy = (listing.due_diligence.get("occupancy") or {}).get("status")
+    let_now = bool((listing.due_diligence.get("occupancy") or {}).get("rented"))
     return {
-        "rented": any(kw in text for kw in _RENTED_KW) or occupancy == FLAGGED,
+        "rented": any(kw in text for kw in _RENTED_KW) or let_now,
         "unfinished": any(kw in text for kw in _UNFINISHED_KW),
         "needs_reno": any(kw in text for kw in _NEEDS_RENO_KW),
         "renovated": any(kw in text for kw in _RENOVATED_KW),

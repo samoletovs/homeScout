@@ -85,7 +85,7 @@ functions/
 ├── host.json
 └── requirements.txt
 infrastructure/main.bicep    # monitoring module + (TODO) Functions + Cosmos
-tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (140 tests)
+tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (141 tests)
 tests/fixtures/              # trimmed, redacted izsoles.ta.gov.lv pages for the auction tests
 scripts/run_once.py          # local runner: real run + --preview on-demand brief (live fetch)
 scripts/refresh_amenities.py # refresh committed OSM amenities dataset
@@ -134,7 +134,8 @@ alert the auction, but mark every check `flagged` (a risk phrase was found) or `
 — **never passed** — and show the checklist on the card (`functions/auctions.py`). Verify
 title/debts with the land register and the organiser before bidding. The start price is
 never treated as a market price (no valuation verdict, neutral value/€/m² score, excluded
-from area €/m² stats); a `flagged` occupancy check fails `HOMESCOUT_EXCLUDE_RENTED`; an
+from area €/m² stats); only wording that the flat is let now (`occupancy.rented`, not every
+flagged occupancy risk) fails `HOMESCOUT_EXCLUDE_RENTED`; an
 auction with unknown location gets no town-centre commute/school features.
 
 ## Off-path deviation (vs PLATFORM.md)
