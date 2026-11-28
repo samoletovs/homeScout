@@ -85,7 +85,7 @@ functions/
 ├── host.json
 └── requirements.txt
 infrastructure/main.bicep    # monitoring module + (TODO) Functions + Cosmos
-tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (133 tests)
+tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (134 tests)
 tests/fixtures/              # trimmed, redacted izsoles.ta.gov.lv pages for the auction tests
 scripts/run_once.py          # local runner: real run + --preview on-demand brief (live fetch)
 scripts/refresh_amenities.py # refresh committed OSM amenities dataset

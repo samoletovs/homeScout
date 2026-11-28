@@ -150,6 +150,12 @@ class DueDiligenceTests(unittest.TestCase):
         dd = assess_due_diligence("dzīvoklis un kopīpašuma 2090/72790 domājamās daļas no mājas")
         self.assertEqual(dd["title_debt"]["status"], UNVERIFIED)
 
+    def test_debt_is_flagged_but_the_verb_to_show_is_not(self):
+        self.assertEqual(assess_due_diligence("Objekts parādīts kartē.")["title_debt"]["status"], UNVERIFIED)
+        self.assertEqual(
+            assess_due_diligence("Dzīvoklim ir komunālo maksājumu parāds.")["title_debt"]["evidence"], ["parāds"]
+        )
+
 
 class NotifyTests(unittest.TestCase):
     def setUp(self):

@@ -17,7 +17,7 @@ FLAGGED = "flagged"
 
 # Registered encumbrances, mortgages, prohibitions or debts named in the announcement.
 _TITLE_DEBT = re.compile(
-    r"\w*(?:parād|apgrūtinājum|ieķīlājum|hipotēk|aizliegum|piedzinēj)\w*", re.IGNORECASE
+    r"\w*(?:parād(?!ī)|apgrūtinājum|ieķīlājum|hipotēk|aizliegum|piedzinēj)\w*", re.IGNORECASE
 )
 # Only a share of the flat is sold ("1/2 domājamo daļu no divistabu dzīvokļa"). The building
 # share that comes with every flat ("kopīpašuma 2090/72790 domājamās daļas") does not match.

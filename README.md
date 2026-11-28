@@ -111,7 +111,7 @@ only and are not stored.
   - `store.py` — SQLite dedup + price history + geocode cache
   - `models.py` — `Listing` / `Deal` / `ScoredListing`
 - `infrastructure/` — Bicep (monitoring + Functions + Cosmos)
-- `tests/` — 133 offline unit tests (`tests/fixtures/` holds trimmed, redacted izsoles pages)
+- `tests/` — 134 offline unit tests (`tests/fixtures/` holds trimmed, redacted izsoles pages)
 - `scripts/` — `run_once.py`; `refresh_amenities.py` + `refresh_deals.py` (dataset refresh)
 
 ## Data and privacy
@@ -127,7 +127,7 @@ repository. Runtime secrets go in
 commute / nearest school / kindergarten / school exam results / €/m², each apartment flagged **under / fair /
 over-priced** vs registered sold-deals (VZD NĪTIS), and listings **ranked by a weighted ⭐
 score**. izsoles.ta.gov.lv auctions are ingested with a due-diligence checklist (Phase 5).
-133 passing tests. Off the default SWA-React golden path (Python Functions + Cosmos,
+134 passing tests. Off the default SWA-React golden path (Python Functions + Cosmos,
 like agentMode/mindMe) - deviation documented in [AGENTS.md](AGENTS.md). Next:
 dashboard (Phase 6).
 
