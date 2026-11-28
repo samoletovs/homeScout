@@ -216,6 +216,12 @@ async def enrich_listing(listing: Listing, client: "httpx.AsyncClient", store: "
     """Attach coordinates, nearest school/kindergarten, and commute time to a listing."""
     # city24 carries coordinates; ss.lv needs geocoding (district + area hint).
     if listing.lat is None or listing.lon is None:
+        if listing.is_auction:
+            # Auctions are located from their page or street (sources.enrich_auctions); a
+            # town-centre geocode would give them the centre's commute and schools.
+            if listing.area_m2:
+                listing.features["size"] = listing.area_m2
+            return listing
         parts: list[str] = []
         for part in (listing.district, listing.description):
             if part and part not in parts:
@@ -251,7 +257,7 @@ async def enrich_listing(listing: Listing, client: "httpx.AsyncClient", store: "
         listing.commute_min = minutes
         listing.features["commute"] = minutes
 
-    if listing.price_per_m2:
+    if listing.price_per_m2 and not listing.is_auction:  # a start price is not a market price
         listing.features["price_per_m2"] = listing.price_per_m2
     if listing.area_m2:
         listing.features["size"] = listing.area_m2

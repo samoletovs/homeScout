@@ -70,9 +70,11 @@ not fetch new listings.
 still open) of flats in Rīga, Jūrmala and Mārupe and houses in Mārupe, and parses every
 result page (up to 10). The search lives in a session cookie, so the adapter checks that
 the results page echoes the requested region and category before trusting it. Rental-rights
-auctions and movable property are skipped. izsoles cannot filter by district, so Rīga
-auctions are kept only within `HOMESCOUT_IZSOLES_RIGA_KM` (default 3 km) of the centre;
-auctions whose location is unknown are kept.
+auctions, movable property and non-residential premises (`neapdzīvojamā telpa`,
+`komerctelpa`, which the flats category also returns) are skipped. izsoles cannot filter by
+district, so Rīga auctions are kept only within `HOMESCOUT_IZSOLES_RIGA_KM` (default 3 km)
+of the centre; auctions whose location is unknown are kept, but get no commute or school
+features (they never fall back to the town centre).
 
 Each auction becomes a `Listing` with `is_auction=True`, `price` = start price, and:
 
@@ -92,6 +94,12 @@ what it states (inspection date, "neizīrēts", the payment window). A check is 
 `flagged` (a risk phrase was found) or `unverified` — **never passed**. Auctions are still
 alerted; the Telegram card shows the start price, closing / registration dates, deposit
 and the checklist, headed "nothing verified".
+
+**Scoring.** The start price is not a market price: auctions get no under/fair/over
+verdict, their value and €/m² criteria score neutral, and they are left out of the area
+€/m² averages the adviser sees. With `HOMESCOUT_EXCLUDE_RENTED` on (the default), an
+auction whose `occupancy` check is `flagged` is dropped. The checklist has no readiness
+signal, so `HOMESCOUT_REQUIRE_READY` only reads the address and area text.
 
 Limitations: HTML scraping breaks when the site layout changes (0 parsed auctions logs a
 warning); title, debts and occupancy need a land-register or bailiff check before bidding;

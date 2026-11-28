@@ -85,7 +85,7 @@ functions/
 ├── host.json
 └── requirements.txt
 infrastructure/main.bicep    # monitoring module + (TODO) Functions + Cosmos
-tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (134 tests)
+tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (140 tests)
 tests/fixtures/              # trimmed, redacted izsoles.ta.gov.lv pages for the auction tests
 scripts/run_once.py          # local runner: real run + --preview on-demand brief (live fetch)
 scripts/refresh_amenities.py # refresh committed OSM amenities dataset
@@ -132,7 +132,10 @@ standard mortgage timeline doesn't fit).
 None of these can be confirmed from the announcement alone, so the implemented policy is:
 alert the auction, but mark every check `flagged` (a risk phrase was found) or `unverified`
 — **never passed** — and show the checklist on the card (`functions/auctions.py`). Verify
-title/debts with the land register and the organiser before bidding.
+title/debts with the land register and the organiser before bidding. The start price is
+never treated as a market price (no valuation verdict, neutral value/€/m² score, excluded
+from area €/m² stats); a `flagged` occupancy check fails `HOMESCOUT_EXCLUDE_RENTED`; an
+auction with unknown location gets no town-centre commute/school features.
 
 ## Off-path deviation (vs PLATFORM.md)
 
@@ -169,8 +172,8 @@ Functions patterns.
 - **Flood risk** is not yet wired (Phase 2.1 — ĢEOLatvija WFS point-in-polygon).
 - **Auctions** are HTML-scraped (layout changes break parsing; zero parsed auctions logs a
   warning). Rīga auctions are kept within `HOMESCOUT_IZSOLES_RIGA_KM` (default 3 km) of the
-  centre; shares of property (category 8) are not searched; auction fields are used for the
-  alert and are not stored.
+  centre; shares of property (category 8) and non-residential premises are not ingested;
+  auction fields are used for the alert and are not stored.
 - Telegram send is a no-op (logs alerts) until `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`
   are set. `TELEGRAM_CHAT_ID` takes a **comma-separated list** — a bot can only write to a
   chat that already exists, so every family member needs their own chat id listed (the

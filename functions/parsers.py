@@ -138,6 +138,8 @@ def parse_city24(objs: list[dict], target_areas: Optional[set[str]] = None) -> l
 _IZSOLES_ROW = re.compile(r'(?s)<tr[^>]*>\s*<td>\s*<div class="auction-list-summary">.*?</tr>')
 _IZSOLES_NO_RESULTS = "search-no-results"
 _REAL_ESTATE = "nekustamie īpašumi"
+# Non-residential premises listed among flats ("..., Rīga, neapdzīvojamā telpa (kadastra ...").
+_NON_RESIDENTIAL = re.compile(r"\b(?:neapdzīvojam|nedzīvojam)\w*\s+telp\w*|\bkomerctelp\w*", re.IGNORECASE)
 _ROOM_WORDS = {"vien": 1, "div": 2, "trīs": 3, "četr": 4, "piec": 5, "seš": 6}
 
 
@@ -198,11 +200,12 @@ def _rooms(text: str) -> Optional[int]:
 def parse_izsoles_list(page: str, district: str = "", property_type: str = "apartment") -> list[Listing]:
     """Parse an izsoles.ta.gov.lv search-results page into auction Listings.
 
-    Keeps real-estate sales only: movable property and rental-rights (nomas tiesību)
-    auctions are skipped. `price` is the start price; the due-diligence checklist is
-    derived from the announcement text (see auctions.py). `district` is the searched
-    region label and also goes into `description`, so valuation buckets and the scoring
-    keyword filters never read the long legal announcement.
+    Keeps residential real-estate sales only: movable property, rental-rights (nomas
+    tiesību) auctions and non-residential premises are skipped. `price` is the start
+    price; the due-diligence checklist is derived from the announcement text (see
+    auctions.py). `district` is the searched region label and also goes into
+    `description`, so valuation buckets and the scoring keyword filters never read the
+    long legal announcement.
     """
     if not page or not page.strip():
         log.warning("izsoles %s: empty page", district)
@@ -231,6 +234,8 @@ def parse_izsoles_list(page: str, district: str = "", property_type: str = "apar
         text = _announcement_text(row)
         if "nomas tiesīb" in title.lower() or re.search(r"\biznomā\b", text[:400], re.IGNORECASE):
             continue  # renting the property out, not selling it
+        if _NON_RESIDENTIAL.search(f"{title} {text[:600]}"):
+            continue  # the object sold is named in the opening lines
         price = _euro(_cell(row, "__start_price"))
         if not price:
             malformed += 1

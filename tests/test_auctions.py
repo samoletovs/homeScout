@@ -3,10 +3,11 @@ import asyncio
 import os
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "functions"))
 
+import enrich  # noqa: E402
 import notify  # noqa: E402
 import sources  # noqa: E402
 from auctions import CHECKS, FLAGGED, UNVERIFIED, assess_due_diligence  # noqa: E402
@@ -18,7 +19,9 @@ from parsers import (  # noqa: E402
     parse_izsoles_list,
     parse_izsoles_pages,
 )
+from scoring import WEIGHTS, HardFilters, passes_hard_filters, score_listing  # noqa: E402
 from store import Store  # noqa: E402
+from valuation import value_listing  # noqa: E402
 
 FIXTURES = os.path.join(os.path.dirname(__file__), "fixtures")
 UID = "00000000-0000-4000-8000-00000000000{}"
@@ -68,6 +71,13 @@ class ListParsingTests(unittest.TestCase):
         )
         ids = {lst.id for lst in parse_izsoles_list(page, "Rīga", "apartment")}
         self.assertNotIn(UID.format(3), ids)
+
+    def test_non_residential_premises_are_skipped(self):
+        for wording in ("neapdzīvojamā telpa", "nedzīvojamās telpas", "komerctelpa"):
+            with self.subTest(wording=wording):
+                page = fixture("izsoles_list.html").replace("neizīrēts 1-istabas dzīvoklis", wording)
+                ids = [lst.id for lst in parse_izsoles_list(page, "Rīga", "apartment")]
+                self.assertEqual(ids, [UID.format(1)])
 
     def test_pages_and_filter_echo(self):
         page = fixture("izsoles_list.html")
@@ -300,6 +310,65 @@ class EnrichAuctionsTests(unittest.TestCase):
         asyncio.run(sources.enrich_auctions([listing, other], client, store))
         self.assertEqual((listing.lat, listing.lon), (56.95, 24.11))
         self.assertEqual(client.gets, [listing.url])  # non-auction listings are not fetched
+
+
+class AuctionEvaluationTests(unittest.TestCase):
+    def setUp(self):
+        self.auction = by_id(parse_izsoles_list(fixture("izsoles_list.html"), "Jūrmala", "apartment"))[UID.format(1)]
+
+    def test_unknown_location_gets_no_town_centre_features(self):
+        self.auction.lat = self.auction.lon = None
+        store = Store()
+        store.put_geo("Jūrmala, Latvija", 56.97, 23.79)  # the town-centre fallback query
+        with patch("enrich.commute_minutes", new_callable=AsyncMock, return_value=30.0), \
+                patch("enrich.school_ratings", new_callable=AsyncMock, return_value={}):
+            asyncio.run(enrich.enrich_all([self.auction], object(), store))
+        self.assertIsNone(self.auction.lat)
+        self.assertIsNone(self.auction.commute_min)
+        self.assertIsNone(self.auction.nearest_school_km)
+        self.assertNotIn("commute", self.auction.features)
+        self.assertNotIn("schools", self.auction.features)
+        self.assertEqual(self.auction.features.get("size"), self.auction.area_m2)
+
+    def test_start_price_gets_no_market_verdict(self):
+        value_listing(self.auction, {"buckets": {"Jūrmala": {"median_ppm2": 1100.0}}})  # 454 €/m² start price
+        self.assertIsNone(self.auction.valuation)
+        self.assertNotIn("value", self.auction.features)
+
+    def test_start_price_is_scored_neutral(self):
+        with patch("enrich.commute_minutes", new_callable=AsyncMock, return_value=30.0), \
+                patch("enrich.school_ratings", new_callable=AsyncMock, return_value={}):
+            asyncio.run(enrich.enrich_listing(self.auction, object(), Store()))
+        self.assertNotIn("price_per_m2", self.auction.features)
+        self.auction.features.update({"value": 1.0, "price_per_m2": self.auction.price_per_m2})
+        _, breakdown = score_listing(self.auction)
+        self.assertEqual(breakdown["value"], WEIGHTS["value"] * 0.5)
+        self.assertEqual(breakdown["price_per_m2"], WEIGHTS["price_per_m2"] * 0.5)
+
+    def test_start_price_stays_out_of_area_stats(self):
+        flat = Listing(id="f", source="ss.lv", url="https://ss.lv/f", price=200000, area_m2=50, district="Jūrmala")
+        store = Store()
+        store.filter_new([flat, self.auction])
+        for listing in (flat, self.auction):
+            store.save_evaluation(listing, "Jūrmala")
+        self.assertEqual(store.area_stats("Jūrmala"), {"count": 1, "avg_ppm2": 4000.0})
+
+        from cosmos_store import CosmosStore
+        cosmos = CosmosStore.__new__(CosmosStore)
+        cosmos._listings = Mock()
+        cosmos._listings.read_item.return_value = {"key": f"izsoles:{self.auction.id}"}
+        cosmos.save_evaluation(self.auction, "Jūrmala")
+        self.assertIsNone(cosmos._listings.replace_item.call_args.kwargs["body"]["ppm2"])
+
+    def test_flagged_occupancy_fails_the_rented_filter(self):
+        self.auction.due_diligence = assess_due_diligence("Dzīvoklī dzīvo īrnieks.")
+        filters = HardFilters(min_rooms=None, min_area=None)  # the fixture flat is small
+        self.assertFalse(passes_hard_filters(self.auction, filters))
+        filters.exclude_rented = False
+        self.assertTrue(passes_hard_filters(self.auction, filters))
+        filters.exclude_rented = True
+        self.auction.due_diligence = assess_due_diligence("Dzīvoklis ir neizīrēts.")
+        self.assertTrue(passes_hard_filters(self.auction, filters))
 
 
 if __name__ == "__main__":
