@@ -43,9 +43,16 @@ _LET = re.compile(
     r"|\bīres\s+līgum\w*\s+(?:ir\s+)?(?:noslēgt\w*|spēkā)",
     re.IGNORECASE,
 )
+# Negated or past wording just before a match: "nav", "nebija", "netika", "neesot", "vairs",
+# "bija", "iepriekš"… A "vai" (whether) earlier in the clause makes it a question.
 _LET_NEGATION = re.compile(
-    r"\b(?:nav|nebūs|netiek|vairs|bija|nekad|neviens|nekāds|iepriekš\w*|bijuš\w*)\b", re.IGNORECASE
+    r"\b(?:nav|ne(?:bij|bū|tik|tiek|es|kad|vien|kād)\w*|vairs|bij\w*|iepriekš\w*)\b", re.IGNORECASE
 )
+_LET_QUESTION = re.compile(r"\bvai\b", re.IGNORECASE)
+_SENTENCE_END = re.compile(r"(?<!\d)\.|[;:!?\n]")  # "2027. gadam" is not a sentence end
+_CLAUSE_SEP = re.compile(r",|\s(?:un|bet|taču|tomēr|savukārt|jo)\s", re.IGNORECASE)
+# Only participles and joining words: "nav ieķīlāts, iznomāts, izīrēts" negates the whole list.
+_PARTICIPLE_LIST = re.compile(r"(?:[\s,]|\b(?:\w+t(?:s|a|as|i|ie|ās)|un|vai|nedz|ne)\b)*", re.IGNORECASE)
 _NO_INSPECTION = re.compile(
     r"(?:nav iespējam|netiek|nenodrošin|neiespējam|nebūs|nav paredzēt)[^.]{0,60}?apskat\w*"
     r"|apskat\w*[^.]{0,60}?(?:nav iespējam\w*|netiek|nenodrošin\w*|neiespējam\w*|nebūs|nav paredzēt\w*)",
@@ -81,12 +88,30 @@ def _payment_window(text: str) -> list[str]:
     return [best[1]] if best else []
 
 
+def _clause_before(text: str, start: int) -> tuple[str, str]:
+    """The clause before position `start` and its last ~25 characters.
+
+    The clause ends at a sentence end, a comma or a joining word ("Īpašumā nav ūdens, dzīvoklis
+    ir izīrēts"), except across a list of participles ("nav ieķīlāts, iznomāts, izīrēts"), where
+    the 25 characters are counted from the start of the list.
+    """
+    sentence = _SENTENCE_END.split(text[max(0, start - 300):start])[-1]
+    begin, list_start = 0, len(sentence)
+    for sep in reversed(list(_CLAUSE_SEP.finditer(sentence))):
+        if not _PARTICIPLE_LIST.fullmatch(sentence[sep.end():]):
+            begin = sep.end()
+            break
+        list_start = sep.start()
+    return sentence[begin:], sentence[max(begin, list_start - 25):]
+
+
 def _let_now(text: str) -> list[str]:
-    """Phrases saying the flat is let now, unless negated or past ("nav izīrēts", "bija izīrēts")."""
+    """Phrases saying the flat is let now. Negated, past or questioned wording ("nav izīrēts",
+    "bija izīrēts", "nav zināms, vai dzīvoklis ir izīrēts") does not count."""
     found = []
     for match in _LET.finditer(text):
-        before = text[max(0, match.start() - 25):match.start()].rsplit(".", 1)[-1]
-        if not _LET_NEGATION.search(f"{before} {match.group(0)}"):
+        clause, near = _clause_before(text, match.start())
+        if not (_LET_QUESTION.search(clause) or _LET_NEGATION.search(f"{near} {match.group(0)}")):
             found.append(match.group(0))
     return found
 

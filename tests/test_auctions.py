@@ -369,12 +369,32 @@ class AuctionEvaluationTests(unittest.TestCase):
             "Īres līgums nav noslēgts.",
             "Iemītnieku nav.",
             "Dzīvoklis ir neizīrēts.",
+            "Dzīvoklis nebija izīrēts.",
+            "Dzīvoklis netika izīrēts.",
+            "Saskaņā ar parādnieka sniegto informāciju dzīvoklis neesot izīrēts.",
+            "Nav zināms, vai dzīvoklis ir izīrēts.",
+            "Nav zināms vai dzīvoklis ir izīrēts.",
+            "Tiesu izpildītājam nav ziņu, vai dzīvoklis ir izīrēts.",
+            "Nekustamais īpašums nav ieķīlāts, iznomāts, izīrēts vai citādi apgrūtināts.",
+            "Dzīvoklis iepriekš izīrēts.",
+            "DZĪVOKLIS NEBIJA IZĪRĒTS.",
         )
         for text in vacant:
             with self.subTest(text=text):
                 self.auction.due_diligence = assess_due_diligence(text)
                 self.assertTrue(passes_hard_filters(self.auction, filters))
-        let = ("Dzīvoklī dzīvo īrnieks.", "Dzīvoklis ir izīrēts.", "Ar īrnieku ir noslēgts īres līgums.")
+        let = (
+            "Dzīvoklī dzīvo īrnieks.",
+            "Dzīvoklis ir izīrēts.",
+            "Ar īrnieku ir noslēgts īres līgums.",
+            "Īpašumā nav ūdens, dzīvoklis ir izīrēts.",
+            "Dzīvoklim nav balkona; dzīvoklī dzīvo īrnieks.",
+            "Dzīvoklī deklarēto personu nav, bet dzīvoklis ir izīrēts.",
+            "Dzīvoklis ir izīrēts, nav parādu.",
+            "Īpašumā nav ūdens. Dzīvoklis ir izīrēts.",
+            "Dzīvoklis izīrēts līdz 2027. gadam.",
+            "DZĪVOKLIS IR IZĪRĒTS.",
+        )
         for text in let:
             with self.subTest(text=text):
                 self.auction.due_diligence = assess_due_diligence(text)

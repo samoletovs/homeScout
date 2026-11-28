@@ -99,10 +99,12 @@ and the checklist, headed "nothing verified".
 verdict, their value and €/m² criteria score neutral, and they are left out of the area
 €/m² averages the adviser sees. With `HOMESCOUT_EXCLUDE_RENTED` on (the default), an
 auction is dropped only when its text says the flat is let now ("izīrēts", "dzīvo
-īrnieks", a signed or valid lease); negated or past wording ("nav izīrēts", "Īres līgums
-nav noslēgts", the previous tenants' belongings) does not count, and declared residents
-only flag the card. The checklist has no readiness signal, so `HOMESCOUT_REQUIRE_READY`
-only reads the address and area text.
+īrnieks", a signed or valid lease). Negated, past or questioned wording does not count:
+"nav/nebija/netika/neesot izīrēts", "Īres līgums nav noslēgts", the previous tenants'
+belongings, "nav zināms, vai … izīrēts", or a negated list ("nav ieķīlāts, iznomāts,
+izīrēts"). A negation in an earlier clause ("Īpašumā nav ūdens, dzīvoklis ir izīrēts") does
+not cancel it. Declared residents only flag the card. The checklist has no readiness
+signal, so `HOMESCOUT_REQUIRE_READY` only reads the address and area text.
 
 Limitations: HTML scraping breaks when the site layout changes (0 parsed auctions logs a
 warning); title, debts and occupancy need a land-register or bailiff check before bidding;

@@ -135,7 +135,8 @@ alert the auction, but mark every check `flagged` (a risk phrase was found) or `
 title/debts with the land register and the organiser before bidding. The start price is
 never treated as a market price (no valuation verdict, neutral value/€/m² score, excluded
 from area €/m² stats); only wording that the flat is let now (`occupancy.rented`, not every
-flagged occupancy risk) fails `HOMESCOUT_EXCLUDE_RENTED`; an
+flagged occupancy risk; negated, past or "vai" (whether) wording in the same clause does
+not count) fails `HOMESCOUT_EXCLUDE_RENTED`; an
 auction with unknown location gets no town-centre commute/school features.
 
 ## Off-path deviation (vs PLATFORM.md)
