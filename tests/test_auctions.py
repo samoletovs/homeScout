@@ -2,6 +2,7 @@
 import asyncio
 import os
 import sys
+import time
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -165,6 +166,14 @@ class DueDiligenceTests(unittest.TestCase):
         self.assertEqual(
             assess_due_diligence("Dzīvoklim ir komunālo maksājumu parāds.")["title_debt"]["evidence"], ["parāds"]
         )
+
+    def test_long_scraped_text_is_checked_quickly(self):
+        for text in ("x" * 50000, "apskat" * 8334, "samaksa viena mēneša laikā. " * 1800):
+            with self.subTest(text=text[:12]):
+                start = time.perf_counter()
+                dd = assess_due_diligence(text + " Dzīvoklis ir izīrēts.")
+                self.assertLess(time.perf_counter() - start, 1.0)
+                self.assertTrue(dd["occupancy"]["rented"])
 
 
 class NotifyTests(unittest.TestCase):
@@ -378,6 +387,8 @@ class AuctionEvaluationTests(unittest.TestCase):
             "Nekustamais īpašums nav ieķīlāts, iznomāts, izīrēts vai citādi apgrūtināts.",
             "Dzīvoklis iepriekš izīrēts.",
             "DZĪVOKLIS NEBIJA IZĪRĒTS.",
+            "Nav zināms, vai e-pastā minētais dzīvoklis ir izīrēts.",
+            "Nav zināms, vai līdz 2027. gadam dzīvoklis ir izīrēts.",
         )
         for text in vacant:
             with self.subTest(text=text):
@@ -394,6 +405,13 @@ class AuctionEvaluationTests(unittest.TestCase):
             "Īpašumā nav ūdens. Dzīvoklis ir izīrēts.",
             "Dzīvoklis izīrēts līdz 2027. gadam.",
             "DZĪVOKLIS IR IZĪRĒTS.",
+            "Pieteikties pa tālruni vai e-pastu līdz 17.12.2026. Dzīvoklis ir izīrēts.",
+            "Tālrunis vai e-pasts uzziņām 60000000. Dzīvoklis ir izīrēts.",
+            "Pieteikties pa tālruni vai e-pastu līdz 17.12.2026. Izīrēts dzīvoklis.",
+            "Dzīvoklis ir izīrēts līdz 2027. gada 1. jūnijam.",
+            "Īpašumā nav ūdens – dzīvoklis ir izīrēts.",
+            "Īpašumā nav ūdens — dzīvoklis ir izīrēts.",
+            "Īpašumā nav ūdens - dzīvoklis ir izīrēts.",
         )
         for text in let:
             with self.subTest(text=text):

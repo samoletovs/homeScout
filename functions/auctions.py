@@ -9,6 +9,7 @@ lists the announcement words that led to the status so the family can see why.
 """
 from __future__ import annotations
 
+import bisect
 import re
 
 CHECKS = ("title_debt", "occupancy", "inspection", "cash_ready")
@@ -16,8 +17,9 @@ UNVERIFIED = "unverified"
 FLAGGED = "flagged"
 
 # Registered encumbrances, mortgages, prohibitions or debts named in the announcement.
+# Matches are whole words; the leading \b stops quadratic retries inside a long scraped word.
 _TITLE_DEBT = re.compile(
-    r"\w*(?:parād(?!ī)|apgrūtinājum|ieķīlājum|hipotēk|aizliegum|piedzinēj)\w*", re.IGNORECASE
+    r"\b\w*(?:parād(?!ī)|apgrūtinājum|ieķīlājum|hipotēk|aizliegum|piedzinēj)\w*", re.IGNORECASE
 )
 # Only a share of the flat is sold ("1/2 domājamo daļu no divistabu dzīvokļa"). The building
 # share that comes with every flat ("kopīpašuma 2090/72790 domājamās daļas") does not match.
@@ -28,7 +30,7 @@ _PART_SHARE = re.compile(
 # is excluded here and kept as evidence below. The infinitive "izīrēt" is skipped: it appears
 # in the standard "may not … iznomāt (izīrēt)" encumbrance wording of most bailiff sales.
 _OCCUPIED = re.compile(
-    r"(?<!ne)(?<!nav\s)izīrēt[sa]\b|\w*īrniek\w*|īres līgum\w*|deklarēt\w*|\w*iemītniek\w*",
+    r"(?<!ne)(?<!nav\s)izīrēt[sa]\b|\b\w*īrniek\w*|īres līgum\w*|deklarēt\w*|\b\w*iemītniek\w*",
     re.IGNORECASE,
 )
 _NOT_LET = re.compile(r"\bneizīrēt\w*|\bnav\s+izīrēt\w*", re.IGNORECASE)
@@ -49,13 +51,15 @@ _LET_NEGATION = re.compile(
     r"\b(?:nav|ne(?:bij|bū|tik|tiek|es|kad|vien|kād)\w*|vairs|bij\w*|iepriekš\w*)\b", re.IGNORECASE
 )
 _LET_QUESTION = re.compile(r"\bvai\b", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<!\d)\.|[;:!?\n]")  # "2027. gadam" is not a sentence end
-_CLAUSE_SEP = re.compile(r",|\s(?:un|bet|taču|tomēr|savukārt|jo)\s", re.IGNORECASE)
+# A period ends a sentence unless it follows a digit and a lower-case word follows it
+# ("līdz 2027. gadam", "1. jūnijam"); "17.12.2026. Dzīvoklis" and "60000000. Dzīvoklis" end one.
+_SENTENCE_END = re.compile(r"(?<!\d)\.|\.(?=\s+[A-ZĀČĒĢĪĶĻŅŠŪŽ])|[;:!?\n]")
+_CLAUSE_SEP = re.compile(r",|\s[–—-]\s|\s(?:un|bet|taču|tomēr|savukārt|jo)\s", re.IGNORECASE)
 # Only participles and joining words: "nav ieķīlāts, iznomāts, izīrēts" negates the whole list.
-_PARTICIPLE_LIST = re.compile(r"(?:[\s,]|\b(?:\w+t(?:s|a|as|i|ie|ās)|un|vai|nedz|ne)\b)*", re.IGNORECASE)
-_NO_INSPECTION = re.compile(
+_PARTICIPLE_LIST = re.compile(r"(?:[\s,–—-]|\b(?:\w+t(?:s|a|as|i|ie|ās)|un|vai|nedz|ne)\b)*", re.IGNORECASE)
+_NO_INSPECTION = re.compile(  # \w{0,30}: a long scraped word after "apskat" stays fast
     r"(?:nav iespējam|netiek|nenodrošin|neiespējam|nebūs|nav paredzēt)[^.]{0,60}?apskat\w*"
-    r"|apskat\w*[^.]{0,60}?(?:nav iespējam\w*|netiek|nenodrošin\w*|neiespējam\w*|nebūs|nav paredzēt\w*)",
+    r"|apskat\w{0,30}[^.]{0,60}?(?:nav iespējam\w*|netiek|nenodrošin\w*|neiespējam\w*|nebūs|nav paredzēt\w*)",
     re.IGNORECASE,
 )
 _INSPECTION = re.compile(r"apskat\w*(?:\s+[^\s,;]+){0,3}", re.IGNORECASE)
@@ -76,26 +80,34 @@ def _unique(words: list[str]) -> list[str]:
     return seen
 
 
+def _distance(positions: list[int], pos: int) -> int:
+    """Distance from `pos` to the nearest of the sorted, non-empty `positions`."""
+    i = bisect.bisect_left(positions, pos)
+    return min(abs(p - pos) for p in positions[max(0, i - 1):i + 1])
+
+
 def _payment_window(text: str) -> list[str]:
     """The payment window nearest a 'samaksa/jāsamaksā' mention (within ~150 chars)."""
     pays = [m.start() for m in _PAY.finditer(text)]
+    if not pays:
+        return []
     best: tuple[int, str] | None = None
     for match in _WINDOW.finditer(text):
-        for pos in pays:
-            gap = min(abs(match.start() - pos), abs(match.end() - pos))
-            if gap <= 150 and (best is None or gap < best[0]):
-                best = (gap, match.group(0))
+        gap = min(_distance(pays, match.start()), _distance(pays, match.end()))
+        if gap <= 150 and (best is None or gap < best[0]):
+            best = (gap, match.group(0))
     return [best[1]] if best else []
 
 
 def _clause_before(text: str, start: int) -> tuple[str, str]:
     """The clause before position `start` and its last ~25 characters.
 
-    The clause ends at a sentence end, a comma or a joining word ("Īpašumā nav ūdens, dzīvoklis
-    ir izīrēts"), except across a list of participles ("nav ieķīlāts, iznomāts, izīrēts"), where
-    the 25 characters are counted from the start of the list.
+    The clause ends at a sentence end, a comma, a spaced dash or a joining word ("Īpašumā nav
+    ūdens, dzīvoklis ir izīrēts"), except across a list of participles ("nav ieķīlāts, iznomāts,
+    izīrēts"), where the 25 characters are counted from the start of the list.
     """
-    sentence = _SENTENCE_END.split(text[max(0, start - 300):start])[-1]
+    # One character of the match is included so "2026. Izīrēts" sees the capital after the period.
+    sentence = _SENTENCE_END.split(text[max(0, start - 300):start + 1])[-1][:-1]
     begin, list_start = 0, len(sentence)
     for sep in reversed(list(_CLAUSE_SEP.finditer(sentence))):
         if not _PARTICIPLE_LIST.fullmatch(sentence[sep.end():]):

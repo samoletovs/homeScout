@@ -102,7 +102,8 @@ auction is dropped only when its text says the flat is let now ("izīrēts", "dz
 īrnieks", a signed or valid lease). Negated, past or questioned wording does not count:
 "nav/nebija/netika/neesot izīrēts", "Īres līgums nav noslēgts", the previous tenants'
 belongings, "nav zināms, vai … izīrēts", or a negated list ("nav ieķīlāts, iznomāts,
-izīrēts"). A negation in an earlier clause ("Īpašumā nav ūdens, dzīvoklis ir izīrēts") does
+izīrēts"). A negation or "vai" in an earlier clause ("Īpašumā nav ūdens, dzīvoklis ir izīrēts",
+also after a spaced dash) or sentence ("… vai e-pastu līdz 17.12.2026. Dzīvoklis …") does
 not cancel it. Declared residents only flag the card. The checklist has no readiness
 signal, so `HOMESCOUT_REQUIRE_READY` only reads the address and area text.
 
