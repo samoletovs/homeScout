@@ -75,6 +75,7 @@ async def _preview(top: int, send: bool) -> None:
             await enrich_auctions(shortlist, client, store, cap=ENRICH_CAP)
             shortlist = [lst for lst in shortlist if in_search_area(lst)]
             await enrich_all(shortlist, client, store, cap=ENRICH_CAP)
+            shortlist = [lst for lst in shortlist if passes_hard_filters(lst, filters)]
             for lst in shortlist:  # re-value + re-score now that commute/schools are known
                 value_listing(lst)
                 lst.score, _ = score_listing(lst, filters.weights)

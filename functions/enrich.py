@@ -21,6 +21,8 @@ from urllib.parse import urlparse
 
 from config import (
     COMMUTE_DEST,
+    FLOOD_DEPTH_LAYERS,
+    FLOOD_IDENTIFY_URL,
     NOMINATIM_URL,
     ORS_API_KEY,
     ORS_MATRIX_URL,
@@ -45,6 +47,8 @@ _GEOCODE_RATE_LIMIT_SECONDS = 1.0
 _COMMUTE_RATE_LIMIT_SECONDS = 1.0
 _GEOCODE_SEMAPHORE = asyncio.Semaphore(1)
 _COMMUTE_SEMAPHORE = asyncio.Semaphore(1)
+_FLOOD_RATE_LIMIT_SECONDS = 0.5
+_FLOOD_SEMAPHORE = asyncio.Semaphore(1)
 
 
 def _amenities() -> list[dict]:
@@ -96,6 +100,23 @@ async def geocode(query: str, client: "httpx.AsyncClient", store: "Store") -> Op
                 await asyncio.sleep(_GEOCODE_RATE_LIMIT_SECONDS)
 
 
+async def _ensure_coordinates(listing: Listing, client: "httpx.AsyncClient", store: "Store") -> None:
+    if listing.lat is not None and listing.lon is not None:
+        return
+    if listing.is_auction:
+        # Auctions are located from their page or street (sources.enrich_auctions); a
+        # town-centre geocode would give them the centre's commute, schools and flood flag.
+        return
+    parts: list[str] = []
+    for part in (listing.district, listing.description):
+        if part and part not in parts:
+            parts.append(part)
+    parts.append("Latvija")
+    coords = await geocode(", ".join(parts), client, store)
+    if coords:
+        listing.lat, listing.lon = coords
+
+
 async def commute_minutes(lat: float, lon: float, client: "httpx.AsyncClient") -> Optional[float]:
     async with _COMMUTE_SEMAPHORE:
         try:
@@ -137,6 +158,68 @@ async def commute_minutes(lat: float, lon: float, client: "httpx.AsyncClient") -
                 return None
         finally:
             await asyncio.sleep(_COMMUTE_RATE_LIMIT_SECONDS)
+
+
+async def flood_risk(lat: float, lon: float, client: "httpx.AsyncClient") -> Optional[bool]:
+    """Check whether a point is under water in LVĢMC's 1-in-100-year (1%) flood maps."""
+    async with _FLOOD_SEMAPHORE:
+        try:
+            delta = 0.005
+            resp = await client.get(
+                FLOOD_IDENTIFY_URL,
+                params={
+                    "geometry": json.dumps({
+                        "x": lon,
+                        "y": lat,
+                        "spatialReference": {"wkid": 4326},
+                    }, separators=(",", ":")),
+                    "geometryType": "esriGeometryPoint",
+                    "sr": 4326,
+                    "layers": "all:" + ",".join(str(layer) for layer in FLOOD_DEPTH_LAYERS),
+                    "tolerance": 0,
+                    "mapExtent": f"{lon - delta},{lat - delta},{lon + delta},{lat + delta}",
+                    "imageDisplay": "400,400,96",
+                    "returnGeometry": "false",
+                    "f": "json",
+                },
+            )
+            resp.raise_for_status()
+            result = resp.json()
+            if isinstance(result, dict) and "error" in result:
+                raise ValueError(f"flood map query error: {result['error']}")
+            results = result.get("results") if isinstance(result, dict) else None
+            if not isinstance(results, list):
+                raise ValueError("flood map query returned an invalid response")
+            answered: set[int] = set()
+            for item in results:
+                if not isinstance(item, dict) or item.get("layerId") not in FLOOD_DEPTH_LAYERS:
+                    continue
+                answered.add(item["layerId"])
+                attributes = item.get("attributes") or {}
+                pixel = attributes.get("Classify.Pixel Value", attributes.get("Pixel Value"))
+                if pixel in (None, ""):
+                    raise ValueError("flood map query returned no water depth")
+                if pixel != "NoData":
+                    return True
+            if answered != set(FLOOD_DEPTH_LAYERS):
+                raise ValueError("flood map query did not cover every flood scenario")
+            return False
+        except Exception:
+            log.exception("flood risk lookup failed")
+            return None
+        finally:
+            await asyncio.sleep(_FLOOD_RATE_LIMIT_SECONDS)
+
+
+async def _set_flood_risk(listing: Listing, client: "httpx.AsyncClient") -> None:
+    if listing.lat is None or listing.lon is None or listing.flood_risk is not None:
+        return
+    risk = await flood_risk(listing.lat, listing.lon, client)
+    listing.flood_risk = risk
+    if risk is None:
+        listing.features.pop("flood_risk", None)
+    else:
+        listing.features["flood_risk"] = risk
 
 
 def _school_key(name: str) -> str:
@@ -233,22 +316,10 @@ async def school_ratings(client: "httpx.AsyncClient") -> dict[str, float]:
 async def enrich_listing(listing: Listing, client: "httpx.AsyncClient", store: "Store") -> Listing:
     """Attach coordinates, nearest school/kindergarten, and commute time to a listing."""
     # city24 carries coordinates; ss.lv needs geocoding (district + area hint).
+    await _ensure_coordinates(listing, client, store)
     if listing.lat is None or listing.lon is None:
-        if listing.is_auction:
-            # Auctions are located from their page or street (sources.enrich_auctions); a
-            # town-centre geocode would give them the centre's commute and schools.
-            if listing.area_m2:
-                listing.features["size"] = listing.area_m2
-            return listing
-        parts: list[str] = []
-        for part in (listing.district, listing.description):
-            if part and part not in parts:
-                parts.append(part)
-        parts.append("Latvija")
-        coords = await geocode(", ".join(parts), client, store)
-        if coords:
-            listing.lat, listing.lon = coords
-    if listing.lat is None or listing.lon is None:
+        if listing.is_auction and listing.area_m2:
+            listing.features["size"] = listing.area_m2
         return listing
 
     schools = nearby("school")
@@ -270,6 +341,8 @@ async def enrich_listing(listing: Listing, client: "httpx.AsyncClient", store: "
         if rating is not None:
             listing.features["school_rating"] = rating
 
+    await _set_flood_risk(listing, client)
+
     minutes = await commute_minutes(listing.lat, listing.lon, client)
     if minutes is not None:
         listing.commute_min = minutes
@@ -285,6 +358,10 @@ async def enrich_listing(listing: Listing, client: "httpx.AsyncClient", store: "
 async def enrich_all(
     listings: list[Listing], client: "httpx.AsyncClient", store: "Store", cap: int = 15
 ) -> None:
-    """Enrich up to `cap` listings in place (sequential, to respect rate limits)."""
-    for listing in listings[:cap]:
-        await enrich_listing(listing, client, store)
+    """Fully enrich up to `cap`; check flood risk on every listing with coordinates."""
+    for index, listing in enumerate(listings):
+        if index < cap:
+            await enrich_listing(listing, client, store)
+        else:
+            await _ensure_coordinates(listing, client, store)
+            await _set_flood_risk(listing, client)

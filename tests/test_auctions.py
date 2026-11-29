@@ -339,6 +339,17 @@ class AuctionEvaluationTests(unittest.TestCase):
         self.assertNotIn("schools", self.auction.features)
         self.assertEqual(self.auction.features.get("size"), self.auction.area_m2)
 
+    def test_unknown_location_beyond_cap_gets_no_town_centre_flood_flag(self):
+        self.auction.lat = self.auction.lon = None
+        store = Store()
+        store.put_geo("Jūrmala, Latvija", 56.97, 23.79)  # the town-centre fallback query
+        with patch("enrich.flood_risk", new_callable=AsyncMock, return_value=True) as check_flood:
+            asyncio.run(enrich.enrich_all([self.auction], object(), store, cap=0))
+        self.assertIsNone(self.auction.lat)
+        self.assertIsNone(self.auction.flood_risk)
+        self.assertNotIn("flood_risk", self.auction.features)
+        check_flood.assert_not_awaited()
+
     def test_start_price_gets_no_market_verdict(self):
         value_listing(self.auction, {"buckets": {"Jūrmala": {"median_ppm2": 1100.0}}})  # 454 €/m² start price
         self.assertIsNone(self.auction.valuation)

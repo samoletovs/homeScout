@@ -27,6 +27,18 @@ class FormatTests(unittest.TestCase):
     def test_price_drop_uses_distinct_tag(self):
         self.assertIn("📉", format_listing(_listing(), "price_drop"))
 
+    def test_flood_risk_is_shown(self):
+        listing = _listing()
+        listing.flood_risk = True
+        self.assertIn("⚠️ зона затопления", format_listing(listing))
+
+    def test_no_flood_warning_for_negative_or_unknown_risk(self):
+        for risk in (False, None):
+            with self.subTest(risk=risk):
+                listing = _listing()
+                listing.flood_risk = risk
+                self.assertNotIn("зона затопления", format_listing(listing))
+
 
 class NotifierTests(unittest.TestCase):
     def test_disabled_without_credentials(self):

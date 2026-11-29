@@ -77,6 +77,14 @@ SCHOOL_RESULTS_DATASET_URL = (
     "https://data.gov.lv/dati/api/3/action/package_show"
     "?id=visparejas-pamatizglitibas-ce-rezultati"
 )
+# LVĢMC flood hazard maps. Layer 111 only outlines the areas that were modelled, so the
+# lookup identifies the 1-in-100-year (1%) water-depth rasters instead: 29 = spring
+# floods on rivers and lakes (group 16), 81 = sea wind-surge coast (group 68).
+FLOOD_IDENTIFY_URL = (
+    "https://geodata.lvgmc.lv/server/rest/services/"
+    "Latvijas_plūdu_riska_un_plūdu_draudu_kartes_database2_MIL1/MapServer/identify"
+)
+FLOOD_DEPTH_LAYERS = (29, 81)
 
 SCHOOL_RADIUS_M = int(os.getenv("HOMESCOUT_SCHOOL_RADIUS_M", "2000"))
 ENRICH_CAP = int(os.getenv("HOMESCOUT_ENRICH_CAP", "15"))

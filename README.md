@@ -20,7 +20,15 @@ valued, ranked feed — a **decision aid, not just an alert bot**.
 
 1. **Ingest** new listings from ss.lv RSS + city24 JSON API + developer sites (deduped).
 2. **Enrich** each with commute time (ORS/OSRM), nearby schools/kindergartens, school exam
-   results from Latvia's open-data catalog, and a flood flag.
+   results from Latvia's open-data catalog, and a flood flag from LVĢMC's
+   [flood hazard maps](https://geodata.lvgmc.lv/server/rest/services/Latvijas_pl%C5%ABdu_riska_un_pl%C5%ABdu_draudu_kartes_database2_MIL1/MapServer):
+   the point is identified against the **1-in-100-year (1%) water-depth rasters** for spring
+   floods on rivers and lakes (layer 29) and sea wind-surge on the coast (layer 81); any
+   water depth flags the listing, and `HOMESCOUT_EXCLUDE_FLOOD` (default on) then drops it.
+   Layer 111 ("Modelētās plūdu teritorijas") only outlines the modelled study areas and is
+   not used. The maps are indicative, not parcel-level: a positive flag calls for due
+   diligence, and a dry result does not prove a property is flood-free. A failed lookup
+   leaves the risk unknown and the listing is kept.
 3. **Value** — compare €/m² against nearby registered deals (VZD NĪTIS) → over/under-priced.
 4. **Score** — hard filters + deterministic weighted-sum against family criteria.
 5. **Auction watch** — surface izsoles.ta.gov.lv real-estate auctions + due-diligence checklist
@@ -73,8 +81,8 @@ the results page echoes the requested region and category before trusting it. Re
 auctions, movable property and non-residential premises (`neapdzīvojamā telpa`,
 `komerctelpa`, which the flats category also returns) are skipped. izsoles cannot filter by
 district, so Rīga auctions are kept only within `HOMESCOUT_IZSOLES_RIGA_KM` (default 3 km)
-of the centre; auctions whose location is unknown are kept, but get no commute or school
-features (they never fall back to the town centre).
+of the centre; auctions whose location is unknown are kept, but get no commute, school or
+flood features (they never fall back to the town centre).
 
 Each auction becomes a `Listing` with `is_auction=True`, `price` = start price, and:
 
@@ -118,7 +126,7 @@ only and are not stored.
   - `sources.py` — portal adapters (ss.lv, city24, izsoles.ta.gov.lv auctions; NĪTIS stub)
   - `parsers.py` — pure payload → `Listing` parsers
   - `auctions.py` — auction due-diligence checklist (flagged / unverified, never passed)
-  - `enrich.py` / `geo.py` — geocode, nearest school/kindergarten, commute
+  - `enrich.py` / `geo.py` — geocode, nearest school/kindergarten, commute, flood map
   - `valuation.py` — €/m² vs area sold-deal medians (VZD NĪTIS)
   - `pipeline.py` — ingest → dedupe → store → enrich → value → notify
   - `scoring.py` — hard filters + weighted-sum (used from Phase 4)
