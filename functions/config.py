@@ -29,6 +29,22 @@ CITY24_TARGET_AREAS = {
     "Jūrmala", "Mārupe", "Mārupes novads", "Mārupes pagasts",
 }
 
+# izsoles.ta.gov.lv court / municipal e-auctions (Phase 5). The search form is session
+# based: POST the filters, then GET "/" and "/2", "/3"… for the result pages.
+# (area label, region code, category code, kind) — category 3 = flats, 2 = buildings.
+IZSOLES_URL = "https://izsoles.ta.gov.lv/"
+IZSOLES_SEARCHES: list[tuple[str, str, str, str]] = [
+    ("Rīga", "7", "3", "apartment"),
+    ("Jūrmala", "4", "3", "apartment"),
+    ("Mārupe", "70", "3", "apartment"),
+    ("Mārupe", "70", "2", "house"),
+]
+IZSOLES_MAX_PAGES = 10
+# izsoles cannot filter by district, so Rīga auctions are kept only within this radius of
+# the centre (the ss.lv feeds above are centre-only too). Unknown locations are kept.
+IZSOLES_RIGA_CENTRE = (56.9489, 24.1064)
+IZSOLES_RIGA_CENTRE_KM = float(os.getenv("HOMESCOUT_IZSOLES_RIGA_KM", "3"))
+
 # Dedup/state + knowledge DB (git-ignored). DURABILITY NOTE: serverless Functions plans do
 # NOT persist local disk (Flex Consumption = 0 GB persisted; Linux Consumption is retired).
 # So this SQLite file is durable **locally** and on a **Dedicated/Premium** plan (persistent

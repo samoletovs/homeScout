@@ -35,6 +35,12 @@ class Listing:
     adviser: Optional[str] = None
     features: dict = field(default_factory=dict)
     first_seen: Optional[datetime] = None
+    # --- auctions (izsoles); `price` holds the start price ---
+    auction_deadline: Optional[str] = None  # bidding closes, "DD.MM.YYYY HH:MM"
+    auction_register_by: Optional[str] = None  # deposit + registration deadline
+    auction_deposit: Optional[float] = None
+    # check -> {"status": "unverified" | "flagged", "evidence": [...]}; never "passed"
+    due_diligence: dict = field(default_factory=dict)
 
     @property
     def price_per_m2(self) -> Optional[float]:

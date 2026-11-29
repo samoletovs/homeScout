@@ -40,6 +40,10 @@ def build_messages(
         f"nearest school {listing.nearest_school_km:g} km" if listing.nearest_school_km is not None else "",
         f"valuation: {listing.valuation}" if listing.valuation else "",
         f"type: {listing.property_type}",
+        (
+            "court/municipal auction: price is the start price, due diligence (title/debts, "
+            "occupancy, inspection, cash for the full price) is unverified"
+        ) if listing.is_auction else "",
         f'seller headline: "{listing.title}"' if listing.title else "",
     ]
     context = "; ".join(f for f in facts if f)

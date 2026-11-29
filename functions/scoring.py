@@ -121,10 +121,15 @@ _KITCHEN_KW = (
 
 
 def _condition_flags(listing: Listing) -> dict:
-    """Detect condition signals from the listing headline + description text."""
+    """Detect condition signals from the listing headline + description text.
+
+    Auctions also count as rented when their announcement says the flat is let now (the
+    checklist's `occupancy.rented`, not every flagged occupancy risk; the checklist has no
+    unfinished / needs-renovation signal)."""
     text = f"{listing.title} {listing.description}".lower()
+    let_now = bool((listing.due_diligence.get("occupancy") or {}).get("rented"))
     return {
-        "rented": any(kw in text for kw in _RENTED_KW),
+        "rented": any(kw in text for kw in _RENTED_KW) or let_now,
         "unfinished": any(kw in text for kw in _UNFINISHED_KW),
         "needs_reno": any(kw in text for kw in _NEEDS_RENO_KW),
         "renovated": any(kw in text for kw in _RENOVATED_KW),
@@ -229,6 +234,9 @@ def score_listing(
 ) -> tuple[float, dict[str, float]]:
     """Score a listing from its enriched features, deriving energy from its class."""
     feats = dict(listing.features)
+    if listing.is_auction:  # the start price says nothing about value — score it neutral
+        feats.pop("value", None)
+        feats.pop("price_per_m2", None)
     if "energy" not in feats and listing.energy_class:
         feats["energy"] = ENERGY_MAP.get(listing.energy_class.strip().upper()[:1])
     feats["condition"] = _condition_score(listing)

@@ -100,6 +100,10 @@ async def geocode(query: str, client: "httpx.AsyncClient", store: "Store") -> Op
 async def _ensure_coordinates(listing: Listing, client: "httpx.AsyncClient", store: "Store") -> None:
     if listing.lat is not None and listing.lon is not None:
         return
+    if listing.is_auction:
+        # Auctions are located from their page or street (sources.enrich_auctions); a
+        # town-centre geocode would give them the centre's commute, schools and flood flag.
+        return
     parts: list[str] = []
     for part in (listing.district, listing.description):
         if part and part not in parts:
@@ -292,6 +296,8 @@ async def enrich_listing(listing: Listing, client: "httpx.AsyncClient", store: "
     # city24 carries coordinates; ss.lv needs geocoding (district + area hint).
     await _ensure_coordinates(listing, client, store)
     if listing.lat is None or listing.lon is None:
+        if listing.is_auction and listing.area_m2:
+            listing.features["size"] = listing.area_m2
         return listing
 
     schools = nearby("school")
@@ -320,7 +326,7 @@ async def enrich_listing(listing: Listing, client: "httpx.AsyncClient", store: "
         listing.commute_min = minutes
         listing.features["commute"] = minutes
 
-    if listing.price_per_m2:
+    if listing.price_per_m2 and not listing.is_auction:  # a start price is not a market price
         listing.features["price_per_m2"] = listing.price_per_m2
     if listing.area_m2:
         listing.features["size"] = listing.area_m2

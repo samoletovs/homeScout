@@ -70,8 +70,9 @@ python ../scripts/run_once.py --preview # LIVE brief on demand (rank + advise to
 functions/
 ├── function_app.py   # Azure Functions entry (timer trigger → pipeline.run_once)
 ├── pipeline.py       # ingest → dedupe → store(seen) → enrich → value → notify
-├── sources.py        # async fetchers: ss.lv RSS + city24 (curl_cffi); izsoles/NĪTIS stubs
+├── sources.py        # async fetchers: ss.lv RSS + city24 (curl_cffi) + izsoles auctions; NĪTIS stub
 ├── parsers.py        # pure payload → Listing parsers (unit-tested)
+├── auctions.py       # auction due-diligence checklist (flagged / unverified, never passed)
 ├── enrich.py         # geocode + OSM amenities + school exam results (data.gov.lv) + commute (ORS/OSRM)
 ├── valuation.py      # €/m² vs area sold-deal medians (VZD NĪTIS) → under/fair/over
 ├── geo.py            # pure geo helpers: haversine, parsing, proximity score
@@ -84,7 +85,8 @@ functions/
 ├── host.json
 └── requirements.txt
 infrastructure/main.bicep    # monitoring module + (TODO) Functions + Cosmos
-tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser (69 tests)
+tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (142 tests)
+tests/fixtures/              # trimmed, redacted izsoles.ta.gov.lv pages for the auction tests
 scripts/run_once.py          # local runner: real run + --preview on-demand brief (live fetch)
 scripts/refresh_amenities.py # refresh committed OSM amenities dataset
 scripts/refresh_deals.py     # refresh committed NĪTIS valuation index
@@ -97,7 +99,7 @@ scripts/refresh_deals.py     # refresh committed NĪTIS valuation index
 | ss.lv | RSS `…/real-estate/flats/{city}/rss/` (ttl=5) | volume leader; robots allows `/rss/` |
 | city24.lv | JSON `https://api.city24.ee/lv_LV/search/realties?tsType=sale&unitType=Apartment` | richest — has lat/long + energy class |
 | VZD NĪTIS (sold deals) | data.gov.lv CKAN `package_show?id=nekustama-ipasuma-tirgus-datu-bazes-atvertie-dati` | CC BY 4.0, monthly; the valuation layer |
-| izsoles.ta.gov.lv | no API → scrape filtered HTML | court e-auctions; heavy buyer risk (see §Auction) |
+| izsoles.ta.gov.lv | no API → session-based search form (POST `/`, then GET `/`, `/2`…) + detail pages `/izsole/{uid}` | court/municipal e-auctions; heavy buyer risk (see §Auction) |
 | Enrichment | OpenRouteService (commute; OSRM fallback); OSM schools/kindergartens (committed dataset); school exam results (data.gov.lv); LVĢMC modeled flood-territory feature layer | free tiers |
 
 ## Key conventions
@@ -121,11 +123,21 @@ scripts/refresh_deals.py     # refresh committed NĪTIS valuation index
 
 ## Auction path (izsoles) — treat as opportunistic Plan B
 
-Monitor real-estate auctions but flag only ones that pass a strict due-diligence
-checklist: clear **title**, no inherited **debts** (since June 2025 buyers inherit the
-flat's prior utility/reserve-fund debts), **occupancy** status (eviction via *ievešana
-valdījumā* is slow), interior **inspection** where possible, and **cash-ready** (winner
-pays in full within ~1 month; a standard mortgage timeline doesn't fit).
+Monitor real-estate auctions against a strict due-diligence checklist: clear **title**,
+no inherited **debts** (since June 2025 buyers inherit the flat's prior utility/reserve-fund
+debts), **occupancy** status (eviction via *ievešana valdījumā* is slow), interior
+**inspection** where possible, and **cash-ready** (winner pays in full within ~1 month; a
+standard mortgage timeline doesn't fit).
+
+None of these can be confirmed from the announcement alone, so the implemented policy is:
+alert the auction, but mark every check `flagged` (a risk phrase was found) or `unverified`
+— **never passed** — and show the checklist on the card (`functions/auctions.py`). Verify
+title/debts with the land register and the organiser before bidding. The start price is
+never treated as a market price (no valuation verdict, neutral value/€/m² score, excluded
+from area €/m² stats); only wording that the flat is let now (`occupancy.rented`, not every
+flagged occupancy risk; negated, past or "vai" (whether) wording in the same clause does
+not count) fails `HOMESCOUT_EXCLUDE_RENTED`; an
+auction with unknown location gets no town-centre commute/school/flood features.
 
 ## Off-path deviation (vs PLATFORM.md)
 
@@ -141,7 +153,7 @@ Functions patterns.
 2. ✅ **Enrichment (built)** — geocode + nearby amenities + school exam results + commute (ORS/OSRM) + €/m².
 3. ✅ **Valuation (built)** — €/m² vs VZD NĪTIS area medians → under/fair/over-priced.
 4. ✅ **Scoring (built)** — hard filters + weighted-sum → ranked, ⭐-scored shortlist.
-5. Auction watch — izsoles scrape + due-diligence checklist.
+5. ✅ **Auction watch (built)** — izsoles search scrape + detail pages + due-diligence checklist.
 6. Dashboard + price history (SWA).
 
 ## Known limitations
@@ -162,6 +174,10 @@ Functions patterns.
 - **Flood risk** uses a point-intersection query against LVĢMC's modeled flood-territory
   layer published via ĢEOLatvija; modeled scenarios are indicative, not a parcel-level
   guarantee, and no intersection does not prove a property is flood-free.
+- **Auctions** are HTML-scraped (layout changes break parsing; zero parsed auctions logs a
+  warning). Rīga auctions are kept within `HOMESCOUT_IZSOLES_RIGA_KM` (default 3 km) of the
+  centre; shares of property (category 8) and non-residential premises are not ingested;
+  auction fields are used for the alert and are not stored.
 - Telegram send is a no-op (logs alerts) until `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID`
   are set. `TELEGRAM_CHAT_ID` takes a **comma-separated list** — a bot can only write to a
   chat that already exists, so every family member needs their own chat id listed (the

@@ -149,7 +149,8 @@ class CosmosStore:
             return
         doc.update({
             "score": listing.score, "valuation": listing.valuation, "adviser": listing.adviser,
-            "bucket": bucket, "ppm2": listing.price_per_m2, "features": listing.features,
+            "bucket": bucket, "ppm2": None if listing.is_auction else listing.price_per_m2,
+            "features": listing.features,
         })
         self._listings.replace_item(item=key, body=doc)
 

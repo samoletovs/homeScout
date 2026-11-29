@@ -17,7 +17,7 @@ from feedback import format_taste_for_adviser
 from models import Listing
 from notify import TelegramNotifier
 from scoring import HardFilters, passes_hard_filters, score_listing
-from sources import fetch_all
+from sources import enrich_auctions, fetch_all, in_search_area
 from store import open_store
 from valuation import bucket_for, value_listing
 
@@ -54,6 +54,11 @@ async def run_once(*, db_path: str | None = None, notify_results: bool = True) -
                 log.info("first run — seeded %d listings, no alerts sent", len(fresh))
             elif fresh:
                 fresh_listings = [lst for lst, _ in fresh]
+                # Auction detail pages give coordinates; Rīga auctions far from the centre
+                # are dropped here (they stay "seen", so they never alert).
+                await enrich_auctions(fresh_listings, client, store, cap=ENRICH_CAP)
+                fresh = [pair for pair in fresh if in_search_area(pair[0])]
+                fresh_listings = [lst for lst, _ in fresh]
                 await enrich_all(fresh_listings, client, store, cap=ENRICH_CAP)
                 fresh = [
                     (lst, reason) for lst, reason in fresh
@@ -71,7 +76,7 @@ async def run_once(*, db_path: str | None = None, notify_results: bool = True) -
                         listing.adviser = await advise(listing, stats, taste)
                 for listing, _ in fresh:  # persist the knowledge (score/valuation/adviser)
                     store.save_evaluation(listing, bucket_for(listing))
-                if notify_results:
+                if notify_results and fresh:
                     # One card per property (💬 take + 👍/👎) — no summary digest; the family
                     # reacts to each listing individually.
                     cards = await TelegramNotifier().send_cards(fresh, client, ADVISE_TOP_N)
