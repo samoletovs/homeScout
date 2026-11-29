@@ -104,6 +104,17 @@ class AdditionalSourceTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(await enrich.flood_risk(56.95, 24.11, client))
 
+    async def test_flood_risk_arcgis_error_response_is_unknown(self):
+        client = AsyncMock()
+        client.get.return_value = FakeResponse({
+            "error": {"code": 400, "message": "Invalid query"},
+        })
+
+        with self.assertLogs("homescout.enrich", level="ERROR") as logs:
+            self.assertIsNone(await enrich.flood_risk(56.95, 24.11, client))
+
+        self.assertIn("flood map query error", logs.output[0])
+
     async def test_flood_risk_failure_keeps_listing_processable_and_unset(self):
         listing = Listing(id="flood-fail", source="city24", url="u", lat=56.95, lon=24.11)
         client = AsyncMock()

@@ -174,6 +174,8 @@ async def flood_risk(lat: float, lon: float, client: "httpx.AsyncClient") -> Opt
         )
         resp.raise_for_status()
         result = resp.json()
+        if isinstance(result, dict) and "error" in result:
+            raise ValueError(f"flood map query error: {result['error']}")
         features = result.get("features") if isinstance(result, dict) else None
         if not isinstance(features, list):
             raise ValueError("flood map query returned an invalid response")
