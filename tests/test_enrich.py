@@ -26,14 +26,23 @@ class FakeResponse:
         return self.data
 
 
+def _flood_identify(river, sea):
+    """An ArcGIS identify payload for the 1% river (29) and sea-surge (81) depth rasters."""
+    return {"results": [
+        {"layerId": layer, "layerName": "Ūdens dziļums",
+         "attributes": {"Classify.Pixel Value": "NoData" if value is None else value}}
+        for layer, value in ((29, river), (81, sea))
+    ]}
+
+
 class FakeClient:
     def __init__(self):
         self.urls = []
 
     async def get(self, url, **kwargs):
         self.urls.append(url)
-        if url == enrich.FLOOD_QUERY_URL:
-            return FakeResponse({"features": []})
+        if url == enrich.FLOOD_IDENTIFY_URL:
+            return FakeResponse(_flood_identify(None, None))
         if url == enrich.SCHOOL_RESULTS_DATASET_URL:
             return FakeResponse({
                 "success": True,
@@ -82,27 +91,70 @@ class AdditionalSourceTests(unittest.IsolatedAsyncioTestCase):
     def tearDown(self):
         enrich._school_ratings_cache = None
 
-    async def test_flood_risk_point_intersecting_zone_is_true(self):
-        response = FakeResponse({"features": [{"attributes": {"OBJECTID": 1}}]})
+    async def test_flood_risk_identifies_one_percent_depth_rasters_not_study_area(self):
         client = AsyncMock()
-        client.get.return_value = response
+        client.get.return_value = FakeResponse(_flood_identify(None, None))
 
-        self.assertTrue(await enrich.flood_risk(56.95, 24.11, client))
+        with patch("enrich.asyncio.sleep", new_callable=AsyncMock):
+            await enrich.flood_risk(56.975, 24.17, client)
+
         request = client.get.await_args
-        self.assertEqual(request.args[0], enrich.FLOOD_QUERY_URL)
+        self.assertTrue(request.args[0].endswith("/MapServer/identify"))
+        self.assertNotIn("/111/", request.args[0])
         params = request.kwargs["params"]
+        self.assertEqual(params["layers"], "all:29,81")
         self.assertEqual(params["geometryType"], "esriGeometryPoint")
-        self.assertEqual(params["spatialRel"], "esriSpatialRelIntersects")
         self.assertEqual(
             json.loads(params["geometry"]),
-            {"x": 24.11, "y": 56.95, "spatialReference": {"wkid": 4326}},
+            {"x": 24.17, "y": 56.975, "spatialReference": {"wkid": 4326}},
         )
 
-    async def test_flood_risk_point_outside_zone_is_false(self):
+    async def test_flood_risk_teika_outside_flood_extent_is_false(self):
+        # Live identify response for Teika (56.975, 24.17): inside the modelled study area
+        # (layer 111) but dry in both 1% scenarios.
         client = AsyncMock()
-        client.get.return_value = FakeResponse({"features": []})
+        client.get.return_value = FakeResponse(_flood_identify(None, None))
 
-        self.assertFalse(await enrich.flood_risk(56.95, 24.11, client))
+        with patch("enrich.asyncio.sleep", new_callable=AsyncMock):
+            self.assertIs(await enrich.flood_risk(56.975, 24.17, client), False)
+
+    async def test_flood_risk_water_depth_in_either_scenario_is_true(self):
+        for river, sea in (("2", None), (None, "3")):
+            with self.subTest(river=river, sea=sea):
+                client = AsyncMock()
+                client.get.return_value = FakeResponse(_flood_identify(river, sea))
+                with patch("enrich.asyncio.sleep", new_callable=AsyncMock):
+                    self.assertTrue(await enrich.flood_risk(57.0, 24.06, client))
+
+    async def test_flood_risk_missing_scenario_is_unknown(self):
+        client = AsyncMock()
+        client.get.return_value = FakeResponse({"results": _flood_identify(None, None)["results"][:1]})
+
+        with patch("enrich.asyncio.sleep", new_callable=AsyncMock), self.assertLogs(
+            "homescout.enrich", level="ERROR"
+        ):
+            self.assertIsNone(await enrich.flood_risk(56.95, 24.11, client))
+
+    async def test_flood_risk_lookups_are_serialised_and_rate_limited(self):
+        original_sleep = asyncio.sleep
+        active = 0
+        peak = 0
+
+        async def slow_get(*_args, **_kwargs):
+            nonlocal active, peak
+            active += 1
+            peak = max(peak, active)
+            await original_sleep(0)
+            active -= 1
+            return FakeResponse(_flood_identify(None, None))
+
+        client = AsyncMock()
+        client.get.side_effect = slow_get
+        with patch("enrich.asyncio.sleep", new_callable=AsyncMock) as sleep:
+            await asyncio.gather(*(enrich.flood_risk(56.95, 24.11, client) for _ in range(3)))
+
+        self.assertEqual(peak, 1)
+        self.assertEqual(sleep.await_args_list, [call(enrich._FLOOD_RATE_LIMIT_SECONDS)] * 3)
 
     async def test_flood_risk_arcgis_error_response_is_unknown(self):
         client = AsyncMock()
@@ -111,7 +163,8 @@ class AdditionalSourceTests(unittest.IsolatedAsyncioTestCase):
         })
 
         with self.assertLogs("homescout.enrich", level="ERROR") as logs:
-            self.assertIsNone(await enrich.flood_risk(56.95, 24.11, client))
+            with patch("enrich.asyncio.sleep", new_callable=AsyncMock):
+                self.assertIsNone(await enrich.flood_risk(56.95, 24.11, client))
 
         self.assertIn("flood map query error", logs.output[0])
 

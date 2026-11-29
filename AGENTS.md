@@ -100,7 +100,7 @@ scripts/refresh_deals.py     # refresh committed NĪTIS valuation index
 | city24.lv | JSON `https://api.city24.ee/lv_LV/search/realties?tsType=sale&unitType=Apartment` | richest — has lat/long + energy class |
 | VZD NĪTIS (sold deals) | data.gov.lv CKAN `package_show?id=nekustama-ipasuma-tirgus-datu-bazes-atvertie-dati` | CC BY 4.0, monthly; the valuation layer |
 | izsoles.ta.gov.lv | no API → session-based search form (POST `/`, then GET `/`, `/2`…) + detail pages `/izsole/{uid}` | court/municipal e-auctions; heavy buyer risk (see §Auction) |
-| Enrichment | OpenRouteService (commute; OSRM fallback); OSM schools/kindergartens (committed dataset); school exam results (data.gov.lv); LVĢMC modeled flood-territory feature layer | free tiers |
+| Enrichment | OpenRouteService (commute; OSRM fallback); OSM schools/kindergartens (committed dataset); school exam results (data.gov.lv); LVĢMC 1% flood water-depth rasters (river layer 29, sea-surge layer 81) via MapServer identify | free tiers |
 
 ## Key conventions
 
@@ -171,9 +171,11 @@ Functions patterns.
 - **Valuation is apartment-only and area-median** (VZD NĪTIS, 2025–2026): precise for
   Mārupe/Jūrmala (small, uniform) but only a rough guide for Rīga (city-wide median vs
   heterogeneous neighborhoods). Refresh with `scripts/refresh_deals.py`.
-- **Flood risk** uses a point-intersection query against LVĢMC's modeled flood-territory
-  layer published via ĢEOLatvija; modeled scenarios are indicative, not a parcel-level
-  guarantee, and no intersection does not prove a property is flood-free.
+- **Flood risk** identifies the point against LVĢMC's 1-in-100-year (1%) water-depth rasters
+  (river/lake spring floods layer 29, sea wind-surge layer 81) with MapServer `/identify`;
+  layer 111 is only the modelled study-area outline and must not be used. Lookups are
+  serialised and rate-limited. Scenarios are indicative, not a parcel-level guarantee, and
+  a dry result does not prove a property is flood-free.
 - **Auctions** are HTML-scraped (layout changes break parsing; zero parsed auctions logs a
   warning). Rīga auctions are kept within `HOMESCOUT_IZSOLES_RIGA_KM` (default 3 km) of the
   centre; shares of property (category 8) and non-residential premises are not ingested;
