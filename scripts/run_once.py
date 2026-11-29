@@ -56,7 +56,7 @@ async def _preview(top: int, send: bool) -> None:
     from notify import TelegramNotifier, format_digest
     from pipeline import _dedupe
     from scoring import HardFilters, passes_hard_filters, score_listing
-    from sources import fetch_all
+    from sources import enrich_auctions, fetch_all, in_search_area
     from store import Store
     from valuation import bucket_for, value_listing
 
@@ -72,6 +72,8 @@ async def _preview(top: int, send: bool) -> None:
                 lst.score, _ = score_listing(lst, filters.weights)
             listings.sort(key=lambda lst: lst.score or 0.0, reverse=True)
             shortlist = listings[:top]
+            await enrich_auctions(shortlist, client, store, cap=ENRICH_CAP)
+            shortlist = [lst for lst in shortlist if in_search_area(lst)]
             await enrich_all(shortlist, client, store, cap=ENRICH_CAP)
             for lst in shortlist:  # re-value + re-score now that commute/schools are known
                 value_listing(lst)

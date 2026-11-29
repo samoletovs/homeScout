@@ -87,11 +87,14 @@ class Store:
         self.conn.commit()
 
     def save_evaluation(self, listing: Listing, bucket: Optional[str] = None) -> None:
-        """Persist a listing's judgment (score/valuation/adviser) — the knowledge layer."""
+        """Persist a listing's judgment (score/valuation/adviser) — the knowledge layer.
+
+        An auction's €/m² is left out: its start price would skew the area averages."""
+        ppm2 = None if listing.is_auction else listing.price_per_m2
         self.conn.execute(
             "UPDATE listings SET score=?, valuation=?, adviser=?, bucket=?, ppm2=?, features=? WHERE key=?",
             (
-                listing.score, listing.valuation, listing.adviser, bucket, listing.price_per_m2,
+                listing.score, listing.valuation, listing.adviser, bucket, ppm2,
                 json.dumps(listing.features, ensure_ascii=False),
                 f"{listing.source}:{listing.id}",
             ),

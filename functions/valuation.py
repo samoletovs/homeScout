@@ -55,8 +55,10 @@ def verdict(ppm2: float, median: float, band: float = 0.10) -> tuple[str, float]
 
 
 def value_listing(listing: Listing, index: Optional[dict] = None) -> None:
-    """Annotate listing.valuation (+ features['value']) from area comparables."""
-    if listing.property_type != "apartment":
+    """Annotate listing.valuation (+ features['value']) from area comparables.
+
+    Auctions are skipped: their price is the opening bid, not a market price."""
+    if listing.property_type != "apartment" or listing.is_auction:
         return
     ppm2 = listing.price_per_m2
     bucket = bucket_for(listing)

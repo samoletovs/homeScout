@@ -6,6 +6,7 @@ import logging
 import os
 from typing import TYPE_CHECKING, Optional
 
+from auctions import CHECKS, FLAGGED, UNVERIFIED
 from config import COMM_LANGUAGE
 from models import Listing
 
@@ -67,6 +68,8 @@ def format_listing(listing: Listing, reason: str = "new") -> str:
         lines.append(listing.title)
     price = f"€{listing.price:,.0f}" if listing.price else "n/a"
     ppm2 = listing.price_per_m2
+    if listing.is_auction:  # an auction's price is only the opening bid
+        price = f"{'стартовая цена' if ru else 'start price'} {price}"
     lines.append(f"💶 {price}" + (f"  ·  {ppm2:,.0f} €/m²" if ppm2 else ""))
     if listing.valuation:
         mark = "🟢" if listing.valuation.startswith("under") else "🔴" if listing.valuation.startswith("over") else "⚪"
@@ -91,9 +94,45 @@ def format_listing(listing: Listing, reason: str = "new") -> str:
         facts.append("⚠️ зона затопления" if ru else "⚠️ flood zone")
     if facts:
         lines.append("  ·  ".join(facts))
+    if listing.is_auction:
+        lines.extend(_auction_lines(listing, ru))
     lines.append(f"🔗 {listing.url}")
     lines.append(f"({listing.source})")
     return "\n".join(lines)
+
+
+_CHECK_LABELS = {
+    "ru": {"title_debt": "Право/долги", "occupancy": "Заселённость", "inspection": "Осмотр", "cash_ready": "Наличные"},
+    "en": {"title_debt": "Title/debts", "occupancy": "Occupancy", "inspection": "Inspection", "cash_ready": "Cash-ready"},
+}
+_CHECK_STATUS = {
+    "ru": {FLAGGED: "⚠️ риск", UNVERIFIED: "❔ не проверено"},
+    "en": {FLAGGED: "⚠️ flagged", UNVERIFIED: "❔ unverified"},
+}
+
+
+def _auction_lines(listing: Listing, ru: bool) -> list[str]:
+    """Auction dates/deposit plus the due-diligence checklist. Nothing is shown as passed."""
+    lang = "ru" if ru else "en"
+    parts = []
+    if listing.auction_deadline:
+        parts.append(f"торги до {listing.auction_deadline}" if ru else f"bidding closes {listing.auction_deadline}")
+    if listing.auction_register_by:
+        parts.append(f"регистрация до {listing.auction_register_by}" if ru else f"register by {listing.auction_register_by}")
+    if listing.auction_deposit:
+        parts.append(f"залог €{listing.auction_deposit:,.0f}" if ru else f"deposit €{listing.auction_deposit:,.0f}")
+    head = "🔨 Аукцион" if ru else "🔨 Auction"
+    lines = [f"{head}: {' · '.join(parts)}" if parts else head]
+    lines.append(
+        "Проверить до ставки (ничего не подтверждено):" if ru
+        else "Check before bidding (nothing verified):"
+    )
+    for check in CHECKS:
+        item = listing.due_diligence.get(check) or {}
+        status = _CHECK_STATUS[lang].get(item.get("status"), _CHECK_STATUS[lang][UNVERIFIED])
+        evidence = "; ".join(item.get("evidence") or [])
+        lines.append(f"• {_CHECK_LABELS[lang][check]}: {status}" + (f" — {evidence}" if evidence else ""))
+    return lines
 
 
 def format_digest(items: list[tuple[Listing, str]], limit: int = 10) -> str:
@@ -124,6 +163,8 @@ def format_digest(items: list[tuple[Listing, str]], limit: int = 10) -> str:
             mark = "🟢" if listing.valuation.startswith("under") else "🔴" if listing.valuation.startswith("over") else "⚪"
             val = f"  {mark}{listing.valuation.split(' (')[0]}"
         drop = " 📉" if reason == "price_drop" else ""
+        if listing.is_auction:
+            drop += " 🔨"
         block = (
             f"\n{star}{emoji} {listing.district or '?'} · {price}"
             + (f" · {ppm2:,.0f}€/m²" if ppm2 else "")
