@@ -62,6 +62,7 @@ pip install -r requirements.txt
 python -m unittest discover ../tests    # MUST pass (parser/scorer/store are stdlib-only)
 python ../scripts/run_once.py           # LIVE fetch: ss.lv + city24 → prints alertable listings
 python ../scripts/run_once.py --preview # LIVE brief on demand (rank + advise top; --send to Telegram)
+cd .. && python dashboard/server.py     # local-only listings board on http://127.0.0.1:8765/ (.env)
 ```
 
 ## Project structure
@@ -85,6 +86,8 @@ functions/
 ├── host.json
 └── requirements.txt
 infrastructure/main.bicep    # monitoring module + (TODO) Functions + Cosmos
+dashboard/                   # LOCAL-ONLY listings board: server.py proxies /api/listings with the
+                             # key from .env, renders escaped cards; binds 127.0.0.1, never deployed
 tests/                       # parsers/store/notify/scoring/geo/enrich/valuation/feedback/adviser/auctions (142 tests)
 tests/fixtures/              # trimmed, redacted izsoles.ta.gov.lv pages for the auction tests
 scripts/run_once.py          # local runner: real run + --preview on-demand brief (live fetch)
@@ -154,7 +157,8 @@ Functions patterns.
 3. ✅ **Valuation (built)** — €/m² vs VZD NĪTIS area medians → under/fair/over-priced.
 4. ✅ **Scoring (built)** — hard filters + weighted-sum → ranked, ⭐-scored shortlist.
 5. ✅ **Auction watch (built)** — izsoles search scrape + detail pages + due-diligence checklist.
-6. Dashboard + price history (SWA).
+6. Dashboard + price history (SWA). Started: a local-only board (`dashboard/`, owner
+   decision 2026-12-12: localhost only, no new Azure resources, no CORS on the Function App).
 
 ## Known limitations
 

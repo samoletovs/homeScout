@@ -33,7 +33,8 @@ valued, ranked feed — a **decision aid, not just an alert bot**.
 4. **Score** — hard filters + deterministic weighted-sum against family criteria.
 5. **Auction watch** — surface izsoles.ta.gov.lv real-estate auctions + due-diligence checklist
    (see [Auction watch](#auction-watch-izsolestagovlv)).
-6. **Notify + dashboard** — ranked shortlist to Telegram; browsable board (SWA).
+6. **Notify + dashboard** — ranked shortlist to Telegram; browsable local board
+   (see [Local dashboard](#local-dashboard)).
 
 See [AGENTS.md](AGENTS.md) for the full build plan, data sources, and conventions.
 
@@ -71,6 +72,51 @@ header or `?code=` query parameter. Each record includes `key`, `source`, `url`,
 Unavailable values are `null`; unsaved features are `{}`. Feedback and internal
 Cosmos DB metadata are not included. This reads already-ingested data; it does
 not fetch new listings.
+
+## Local dashboard
+
+A browsable board of the stored listings that runs **only on your machine**. Nothing
+is deployed, no Azure resource is added, and the Function App needs no CORS change.
+`dashboard/server.py` (Python stdlib only, no install needed) binds to `127.0.0.1`,
+calls `GET /api/listings` itself with the function key in the `x-functions-key`
+header, and sends the browser HTML cards it has built and escaped. The browser never
+receives the key.
+
+1. Put the two settings in the git-ignored `.env` at the repository root (names are in
+   [.env.example](.env.example); never commit values):
+
+   | Variable | Value |
+   |---|---|
+   | `HOMESCOUT_LISTINGS_URL` | `https://<function-app>.azurewebsites.net/api/listings`, or `http://localhost:7071/api/listings` for `func start` |
+   | `HOMESCOUT_FUNCTION_KEY` | the `get_listings` function key; can be empty for `func start`, which does not check keys |
+
+   To read the key: `az functionapp function keys list -g <resource-group> -n <function-app> --function-name get_listings --query default -o tsv`.
+   Variables set in the shell override `.env`.
+
+2. Start the dashboard from the repository root and open <http://127.0.0.1:8765/>:
+
+   ```bash
+   python dashboard/server.py              # --port 9000 to change the port; Ctrl+C stops it
+   ```
+
+Each card shows district, rooms, price, area, €/m², score, valuation and a link to the
+source listing. Cards are ordered by score, highest first. The page shows "Loading
+listings…" while it waits, "No listings stored yet" for an empty store, and an error
+banner when the API fails (refused key, HTTP error, unreachable host or a response that
+is not a JSON list). Listing text is scraped third-party data, so every value is
+HTML-escaped and only `http(s)` source URLs become links (`rel="noopener noreferrer"`).
+Requests whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>` are
+refused, so other web pages cannot read the board through DNS rebinding.
+
+Test it with:
+
+```bash
+python -m pytest tests/test_dashboard.py -q
+```
+
+The tests start the dashboard against a fake listings API on localhost and check the
+empty-store text, the populated listing fields, the API failure states, HTML escaping,
+and that the key is not sent to the browser.
 
 ## Auction watch (izsoles.ta.gov.lv)
 
@@ -133,6 +179,7 @@ only and are not stored.
   - `store.py` — SQLite dedup + price history + geocode cache
   - `models.py` — `Listing` / `Deal` / `ScoredListing`
 - `infrastructure/` — Bicep (monitoring + Functions + Cosmos)
+- `dashboard/` — local-only listings board (`server.py` + static page; see [Local dashboard](#local-dashboard))
 - `tests/` — 134 offline unit tests (`tests/fixtures/` holds trimmed, redacted izsoles pages)
 - `scripts/` — `run_once.py`; `refresh_amenities.py` + `refresh_deals.py` (dataset refresh)
 
@@ -150,8 +197,9 @@ commute / nearest school / kindergarten / school exam results / €/m², each ap
 over-priced** vs registered sold-deals (VZD NĪTIS), and listings **ranked by a weighted ⭐
 score**. izsoles.ta.gov.lv auctions are ingested with a due-diligence checklist (Phase 5).
 134 passing tests. Off the default SWA-React golden path (Python Functions + Cosmos,
-like agentMode/mindMe) - deviation documented in [AGENTS.md](AGENTS.md). Next:
-dashboard (Phase 6).
+like agentMode/mindMe) - deviation documented in [AGENTS.md](AGENTS.md). Phase 6 has
+started with a local-only listings board ([Local dashboard](#local-dashboard)); price
+history is next.
 
 ## License
 
