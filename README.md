@@ -4,6 +4,24 @@ homeScout is a property-intelligence pipeline for Baltic home-buying. It
 combines listings, registered sale data, public geodata, deterministic scoring,
 and Telegram delivery into a ranked decision aid.
 
+## Solution flow
+
+The first scan establishes a baseline without flooding the chat. Later scans
+send individual cards for ranked new or price-dropped listings that pass the filters.
+
+```mermaid
+flowchart TD
+    Timer["Scheduled scan"] --> Filter["Collect, deduplicate and filter listings"]
+    Filter --> Seen{"First scan?"}
+    Seen -->|Yes| Seed["Remember listings without sending alerts"]
+    Seen -->|No| Rank["Enrich, value and rank qualifying changes"]
+    Rank -->|Alerts enabled| Cards["Send top listings as Telegram cards"]
+    Cards -->|Feedback integration enabled| Taste["Save reactions for future adviser notes"]
+```
+
+Follow the [scan pipeline](functions/pipeline.py), [scoring](functions/scoring.py)
+and [feedback intake](functions/feedback.py).
+
 ## Research question
 
 homeScout tests the nauroLabs question **"What's worth selling?"** Specifically,
